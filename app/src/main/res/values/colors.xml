@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+    <color name="blue">#FF2196F3</color> <!-- Standard Material Blue -->
+    <color name="light_blue">#FF81D4FA</color> <!-- Light Blue 300 -->
+    <color name="lavender">#00BCD4</color>
+</resources>

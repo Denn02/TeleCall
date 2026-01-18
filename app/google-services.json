@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1038948858569",
+    "project_id": "eye-see-ca5e9",
+    "storage_bucket": "eye-see-ca5e9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1038948858569:android:4f167d2f2f778e45c46b18",
+        "android_client_info": {
+          "package_name": "com.example.eyesee"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAhR1UfK6MikAztjy2Dn9TND5yumKXy26Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
