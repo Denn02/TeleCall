@@ -23,14 +23,14 @@ import java.util.List;
 public class MainActivity extends AppCompatActivity implements ContactsAdapter.OnContactClickListener, ChatListAdapter.OnChatClickListener {
 
     private BottomNavigationView bottomNavigationView;
-    private View homeContent;
-    private View fragmentContainer;
+    private View homeContent, fragmentContainer;
     private FloatingActionButton fabNewChat;
     private RecyclerView chatListRecyclerView;
     private ChatListAdapter chatListAdapter;
-    private List<String> chatList = new ArrayList<>();  // List of UIDs (chat partners)
 
     private fragment_contacts contactsFragment;
+    private fragment_settings settingsFragment;
+
 
     private DatabaseReference chatListRef;
     private ValueEventListener chatListListener;
@@ -49,21 +49,20 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.O
         chatListRecyclerView = findViewById(R.id.chatRecyclerView);
 
         chatListRecyclerView.setLayoutManager(new LinearLayoutManager(this));
-        chatListAdapter = new ChatListAdapter(chatList, this);
+        chatListAdapter = new ChatListAdapter(usernames -> onChatClick(usernames));
         chatListRecyclerView.setAdapter(chatListAdapter);
 
-        // First fetch current user's username from Firebase DB
         fetchCurrentUsername();
 
         bottomNavigationView.setOnItemSelectedListener(item -> {
             int itemId = item.getItemId();
-
             if (itemId == R.id.nav_home) {
                 showHome();
                 return true;
             }
 
             Fragment selectedFragment = null;
+
             if (itemId == R.id.nav_contacts) {
                 if (contactsFragment == null) {
                     contactsFragment = new fragment_contacts();
@@ -71,7 +70,8 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.O
                 }
                 selectedFragment = contactsFragment;
             } else if (itemId == R.id.nav_settings) {
-                selectedFragment = new fragment_settings();
+                if (settingsFragment == null) settingsFragment = new fragment_settings();
+                selectedFragment = settingsFragment;
             }
 
             if (selectedFragment != null) {
@@ -83,88 +83,59 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.O
         });
 
         fabNewChat.setOnClickListener(v -> {
-            if (contactsFragment != null && contactsFragment.isVisible()) {
-                String selectedContact = contactsFragment.getSelectedContactUsername();
-                if (selectedContact != null && !selectedContact.isEmpty()) {
-                    onContactClick(selectedContact);
-                } else {
-                    Toast.makeText(this, "Please select a contact from the list", Toast.LENGTH_SHORT).show();
-                }
-            } else {
-                if (contactsFragment == null) {
-                    contactsFragment = new fragment_contacts();
-                    contactsFragment.setContactSelectionListener(this::onContactClick);
-                }
-                showFragment(contactsFragment);
-                bottomNavigationView.setSelectedItemId(R.id.nav_contacts);
+            if (contactsFragment == null) {
+                contactsFragment = new fragment_contacts();
+                contactsFragment.setContactSelectionListener(this::onContactClick);
             }
+            showFragment(contactsFragment);
+            bottomNavigationView.setSelectedItemId(R.id.nav_contacts);
         });
     }
 
     private void fetchCurrentUsername() {
-        FirebaseUser currentUser = FirebaseAuth.getInstance().getCurrentUser();
-        if (currentUser == null) {
-            // No logged-in user, handle appropriately (e.g. send to login screen)
-            Toast.makeText(this, "No user logged in", Toast.LENGTH_LONG).show();
+        FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+        if (user == null) {
+            Toast.makeText(this, "No logged in user", Toast.LENGTH_SHORT).show();
             return;
         }
 
-        DatabaseReference userRef = FirebaseDatabase.getInstance()
-                .getReference("users")
-                .child(currentUser.getUid())
-                .child("username");
+        DatabaseReference usersRef = FirebaseDatabase.getInstance().getReference("users");
+        usersRef.orderByChild("email").equalTo(user.getEmail())
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        if (snapshot.exists()) {
+                            for (DataSnapshot userSnap : snapshot.getChildren()) {
+                                String username = userSnap.child("username").getValue(String.class);
+                                if (username != null) currentUsername = username;
+                                break;
+                            }
+                        }
 
-        userRef.addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                String fetchedUsername = snapshot.getValue(String.class);
-                if (fetchedUsername != null && !fetchedUsername.isEmpty()) {
-                    currentUsername = fetchedUsername;
-                } else {
-                    currentUsername = getUsernameFromEmail(currentUser.getEmail());
-                }
+                        chatListRef = FirebaseDatabase.getInstance()
+                                .getReference("chatLists")
+                                .child(currentUsername);
+                        loadChatList();
+                        showHome();
+                    }
 
-                // Now initialize chat list reference and load chats
-                chatListRef = FirebaseDatabase.getInstance().getReference("chatLists").child(currentUsername);
-                loadChatList();
-                showHome();
-            }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                // Failed to fetch username, fallback to email-based username or "unknown"
-                currentUsername = getUsernameFromEmail(currentUser.getEmail());
-                chatListRef = FirebaseDatabase.getInstance().getReference("chatLists").child(currentUsername);
-                loadChatList();
-                showHome();
-            }
-        });
-    }
-
-    private String getUsernameFromEmail(String email) {
-        if (email != null && email.contains("@")) {
-            return email.substring(0, email.indexOf("@"));
-        }
-        return "unknown";
+                    @Override
+                    public void onCancelled(@NonNull DatabaseError error) {
+                        Toast.makeText(MainActivity.this, "Failed to fetch username", Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 
     private void showHome() {
         fragmentContainer.setVisibility(View.GONE);
         homeContent.setVisibility(View.VISIBLE);
         fabNewChat.setVisibility(View.VISIBLE);
-
-        // Clear fragment container by showing an empty fragment placeholder
-        getSupportFragmentManager().beginTransaction()
-                .replace(R.id.fragment_container, new Fragment())
-                .commit();
     }
 
     private void showFragment(Fragment fragment) {
         homeContent.setVisibility(View.GONE);
         fragmentContainer.setVisibility(View.VISIBLE);
-
         fabNewChat.setVisibility(fragment instanceof fragment_contacts ? View.VISIBLE : View.GONE);
-
         getSupportFragmentManager().beginTransaction()
                 .replace(R.id.fragment_container, fragment)
                 .commit();
@@ -172,69 +143,42 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.O
 
     @Override
     public void onContactClick(String contactUsername) {
-        DatabaseReference usersRef = FirebaseDatabase.getInstance().getReference("users");
+        // Add to contacts
+        DatabaseReference contactsRef = FirebaseDatabase.getInstance().getReference("contacts");
+        contactsRef.child(currentUsername).child(contactUsername).setValue(true);
+        contactsRef.child(contactUsername).child(currentUsername).setValue(true);
 
-        usersRef.orderByChild("username").equalTo(contactUsername)
-                .addListenerForSingleValueEvent(new ValueEventListener() {
-                    @Override
-                    public void onDataChange(@NonNull DataSnapshot snapshot) {
-                        if (snapshot.exists()) {
-                            for (DataSnapshot userSnap : snapshot.getChildren()) {
-                                String contactUid = userSnap.getKey(); // Contact UID
+        // Add to chat list
+        chatListRef.child(contactUsername).setValue(true);
 
-                                if (contactUid != null && !chatList.contains(contactUid)) {
-                                    chatList.add(contactUid);
-                                    chatListAdapter.notifyItemInserted(chatList.size() - 1);
-                                    saveChatToFirebase(contactUid);
-                                }
-
-                                Intent intent = new Intent(MainActivity.this, ChatActivity.class);
-                                intent.putExtra("current_username", currentUsername);
-                                intent.putExtra("chat_username", contactUsername);
-                                intent.putExtra("chat_uid", contactUid);
-                                startActivity(intent);
-                                break; // Only one expected
-                            }
-                        } else {
-                            Toast.makeText(MainActivity.this, "User not found", Toast.LENGTH_SHORT).show();
-                        }
-                    }
-
-                    @Override
-                    public void onCancelled(@NonNull DatabaseError error) {
-                        Toast.makeText(MainActivity.this, "Failed to fetch user info", Toast.LENGTH_SHORT).show();
-                    }
-                });
-
-        bottomNavigationView.setSelectedItemId(R.id.nav_home);
-        showHome();
-    }
-
-    private void saveChatToFirebase(String uid) {
-        chatListRef.child(uid).setValue(true);
+        // Open chat activity
+        onChatClick(contactUsername);
     }
 
     private void loadChatList() {
         chatListListener = new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
-                chatList.clear();
+                List<String> usernames = new ArrayList<>();
                 for (DataSnapshot snap : snapshot.getChildren()) {
-                    String uid = snap.getKey();
-                    if (uid != null) {
-                        chatList.add(uid);
-                    }
+                    String username = snap.getKey(); // username is the key
+                    if (username != null) usernames.add(username);
                 }
-                chatListAdapter.notifyDataSetChanged();
+                chatListAdapter.updateChatList(usernames);
             }
 
             @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                Toast.makeText(MainActivity.this, "Failed to load chat list", Toast.LENGTH_SHORT).show();
-            }
+            public void onCancelled(@NonNull DatabaseError error) { }
         };
+        chatListRef.addValueEventListener(chatListListener); // auto refresh on data change
+    }
 
-        chatListRef.addValueEventListener(chatListListener);
+    @Override
+    public void onChatClick(String contactUsername) {
+        Intent intent = new Intent(this, ChatActivity.class);
+        intent.putExtra("current_username", currentUsername);
+        intent.putExtra("chat_username", contactUsername);
+        startActivity(intent);
     }
 
     @Override
@@ -243,35 +187,5 @@ public class MainActivity extends AppCompatActivity implements ContactsAdapter.O
         if (chatListListener != null && chatListRef != null) {
             chatListRef.removeEventListener(chatListListener);
         }
-    }
-
-    @Override
-    public void onChatClick(String contactUid) {
-        DatabaseReference usersRef = FirebaseDatabase.getInstance().getReference("users").child(contactUid);
-
-        usersRef.addListenerForSingleValueEvent(new ValueEventListener() {
-            @Override
-            public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists()) {
-                    String contactUsername = snapshot.child("username").getValue(String.class);
-                    if (contactUsername == null) {
-                        contactUsername = "unknown";
-                    }
-
-                    Intent intent = new Intent(MainActivity.this, ChatActivity.class);
-                    intent.putExtra("current_username", currentUsername);
-                    intent.putExtra("chat_username", contactUsername);
-                    intent.putExtra("chat_uid", contactUid);
-                    startActivity(intent);
-                } else {
-                    Toast.makeText(MainActivity.this, "User info not found", Toast.LENGTH_SHORT).show();
-                }
-            }
-
-            @Override
-            public void onCancelled(@NonNull DatabaseError error) {
-                Toast.makeText(MainActivity.this, "Failed to fetch user info", Toast.LENGTH_SHORT).show();
-            }
-        });
     }
 }

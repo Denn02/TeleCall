@@ -9,23 +9,19 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import java.util.ArrayList;
 import java.util.List;
 
 public class ChatListAdapter extends RecyclerView.Adapter<ChatListAdapter.ChatViewHolder> {
 
-    /**
-     * Listener interface for click events on chat items.
-     * Passes the contact UID associated with the chat.
-     */
     public interface OnChatClickListener {
-        void onChatClick(String contactUid);
+        void onChatClick(String username);
     }
 
-    private final List<String> chatList; // List of contact UIDs
+    private final List<String> chatList = new ArrayList<>(); // usernames
     private final OnChatClickListener listener;
 
-    public ChatListAdapter(List<String> chatList, OnChatClickListener listener) {
-        this.chatList = chatList;
+    public ChatListAdapter(OnChatClickListener listener) {
         this.listener = listener;
     }
 
@@ -39,15 +35,11 @@ public class ChatListAdapter extends RecyclerView.Adapter<ChatListAdapter.ChatVi
 
     @Override
     public void onBindViewHolder(@NonNull ChatViewHolder holder, int position) {
-        String contactUid = chatList.get(position);
-
-        // For now, display UID (you might want to load/display username or profile pic asynchronously)
-        holder.usernameTextView.setText(contactUid);
+        String username = chatList.get(position);
+        holder.usernameTextView.setText(username);
 
         holder.itemView.setOnClickListener(v -> {
-            if (listener != null) {
-                listener.onChatClick(contactUid);
-            }
+            if (listener != null) listener.onChatClick(username);
         });
     }
 
@@ -56,18 +48,13 @@ public class ChatListAdapter extends RecyclerView.Adapter<ChatListAdapter.ChatVi
         return chatList.size();
     }
 
-    /**
-     * Updates the chat list with a new list and refreshes the adapter.
-     * @param newChatList New list of contact UIDs
-     */
-    public void updateChatList(List<String> newChatList) {
+    public void updateChatList(List<String> newList) {
         chatList.clear();
-        chatList.addAll(newChatList);
+        chatList.addAll(newList);
         notifyDataSetChanged();
     }
 
     static class ChatViewHolder extends RecyclerView.ViewHolder {
-
         TextView usernameTextView;
         ImageView profileImageView;
 

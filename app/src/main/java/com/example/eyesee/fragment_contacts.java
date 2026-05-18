@@ -1,7 +1,9 @@
 package com.example.eyesee;
 
 import android.os.Bundle;
+import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -31,11 +33,10 @@ public class fragment_contacts extends Fragment implements ContactsAdapter.OnCon
 
     private DatabaseReference usersRef;
     private DatabaseReference contactsRef;
-    private DatabaseReference chatListRef;  // <-- added this
+    private DatabaseReference chatListRef;
 
     private String currentUserUsername;
-
-    private String selectedContactUsername = null; // NEW: track selected contact
+    private String selectedContactUsername = null;
 
     public interface ContactSelectionListener {
         void onContactSelected(String contactUsername);
@@ -76,22 +77,33 @@ public class fragment_contacts extends Fragment implements ContactsAdapter.OnCon
         usersRef = FirebaseDatabase.getInstance().getReference("users");
         currentUserUsername = getCurrentUsername();
         contactsRef = FirebaseDatabase.getInstance().getReference("contacts").child(currentUserUsername);
-
-        // Initialize chatListRef to point to chatLists node for current user
         chatListRef = FirebaseDatabase.getInstance().getReference("chatLists").child(currentUserUsername);
 
         loadContacts();
 
+        // Disable add button if user tries to enter own username
+        etAddContactUsername.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String input = s.toString().trim();
+                btnAddContact.setEnabled(!input.equalsIgnoreCase(currentUserUsername) && !input.isEmpty());
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
         btnAddContact.setOnClickListener(v -> {
             String usernameToAdd = etAddContactUsername.getText().toString().trim();
+
             if (TextUtils.isEmpty(usernameToAdd)) {
                 etAddContactUsername.setError("Enter a username");
                 return;
             }
-            if (usernameToAdd.equals(currentUserUsername)) {
+
+            if (usernameToAdd.equalsIgnoreCase(currentUserUsername)) {
                 etAddContactUsername.setError("You cannot add yourself");
                 return;
             }
+
             addContact(usernameToAdd);
         });
 
@@ -130,11 +142,15 @@ public class fragment_contacts extends Fragment implements ContactsAdapter.OnCon
     }
 
     private void addContact(String usernameToAdd) {
-        if (contactsList.contains(usernameToAdd)) {
-            Toast.makeText(getContext(), "Contact already added", Toast.LENGTH_SHORT).show();
-            return;
+        // Check for duplicates
+        for (String contact : contactsList) {
+            if (contact.equalsIgnoreCase(usernameToAdd)) {
+                Toast.makeText(getContext(), "Contact already added", Toast.LENGTH_SHORT).show();
+                return;
+            }
         }
 
+        // Verify user exists
         usersRef.orderByChild("username").equalTo(usernameToAdd)
                 .addListenerForSingleValueEvent(new ValueEventListener() {
                     @Override
@@ -169,7 +185,7 @@ public class fragment_contacts extends Fragment implements ContactsAdapter.OnCon
         contactsRef.child(username).removeValue()
                 .addOnCompleteListener(task -> {
                     if (task.isSuccessful()) {
-                        // Also remove from chat list node
+                        // Remove from chat list node
                         chatListRef.child(username).removeValue();
 
                         contactsList.remove(position);
